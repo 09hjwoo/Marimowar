@@ -849,7 +849,9 @@ const DESC={
 const RATE=[22,29,36,44,52,61,70,80], MAX=[700,1000,1400,1900,2500,3200,4000,5000], UPC=[80,160,240,320,400,480,560];
 const BEAM_CHARGE=10, PLAYER_HP=3000;
 // pacing: the main route (7 battles) is tuned to take about 5 minutes in total
-const PACE={energy:2.4,cd:.6,move:1.7,nest:.35,boss:.35};
+const PACE={energy:2.4,cd:.6,move:1.7,nest:.35,boss:.48};
+// boss fights: tougher hits, and each run gets 3 boss tries (a loss or quitting a boss fight uses one)
+const BOSS_ATK=1.25, BOSS_TRIES=3;
 /* photosynthesis: light x CO2 (law of the minimum) and a day/night cycle */
 const DAY_LEN=40, STAGE_LIGHT=[1.15,1.0,.9,.72,1.1], CO2_COST=60, CO2_CD=10, RESP=3;
 function daylight(t){const p=(t%DAY_LEN)/DAY_LEN*70;if(p<45)return 1;if(p<50)return 1-(p-45)/5;if(p<65)return 0;return (p-65)/5}
@@ -859,7 +861,8 @@ const ENEMY_SCALE=.85; // easier mode: every ordinary invader has 15% less HP an
 
 /* ---------- state ---------- */
 const SAVE_KEY='marimo-war-save';
-let save={beads:1500,owned:{kkoma:1,byeok:1,teol:1,gasi:1,geodae:1},deck:['kkoma','byeok','teol','gasi','geodae'],cleared:{},unlocked:1,pulls:0};
+const freshSave=()=>({v:2,beads:1500,owned:{kkoma:1,byeok:1,teol:1,gasi:1,geodae:1},deck:['kkoma','byeok','teol','gasi','geodae'],cleared:{},unlocked:1,pulls:0,tries:BOSS_TRIES,runTime:0});
+let save=freshSave();
 try{
   const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');
   if(s)save={...save,...s,owned:{...save.owned,...(s.owned||{})},cleared:{...(s.cleared||{})}};
@@ -870,6 +873,7 @@ if(save.v!==2){ // old 3-stage saves: stages 1/2/3 became 1-1, 2-1, 3-1
   save.cleared=nc;const hi=Math.max(-1,...Object.keys(nc).map(Number));save.unlocked=Math.max(1,hi+2);save.v=2;
 }
 save.deck=(save.deck||[]).filter(id=>UBY[id]&&save.owned[id]).slice(0,5);if(!save.deck.length)save.deck=['kkoma'];
+if(save.tries==null)save.tries=BOSS_TRIES;if(save.runTime==null)save.runTime=0;
 function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(save))}catch(e){}}
 function unitStats(id){const u=UBY[id],lv=save.owned[id]||1,m=1+.12*(lv-1);return {...u,hp:Math.round(u.hp*m),atk:Math.round(u.atk*m),lv}}
 let DECK=save.deck.map(unitStats);
@@ -1186,7 +1190,7 @@ function spawnEnemy(t,atX){
 }
 function spawnBoss(){
   const def=ENEMIES[g.stage.boss];
-  const e=makeEnt(def,'e',1);e.hp=e.maxHp=Math.round(def.hp*PACE.boss);
+  const e=makeEnt(def,'e',1);e.hp=e.maxHp=Math.round(def.hp*PACE.boss);e.atk=Math.round(def.atk*BOSS_ATK);
   e.skT=5;e.sk2=8;e.sumDone={};e.y=GROUND+2;
   g.ents.push(e);g.bossEnt=e;g.bossIntro=3;g.shake=14;g.focus={x:e.x,y:e.y-e.r*1.2};g.zoomT=2.7;g.zoomTo=1.5;
   Snd.sfx('boss');Snd.music('boss');
@@ -1307,15 +1311,15 @@ function bossThink(e,dt){
   if(e.frozen>0||e.kbT>0)return;
   switch(e.kind){
     case 'urung':
-      if(e.skT<=0){e.skT=14;e.shell=2;bossSpeak(e,'껍데기 방어!','#cfd8dc');Snd.sfx('nest')}
-      if(e.sk2<=0){e.sk2=18;for(let i=0;i<1;i++)spawnEnemy('snail',e.x+30+i*24);bossSpeak(e,'새끼들아, 나와라!','#f2d16b')}
+      if(e.skT<=0){e.skT=11;e.shell=2.4;bossSpeak(e,'껍데기 방어!','#cfd8dc');Snd.sfx('nest')}
+      if(e.sk2<=0){e.sk2=14;for(let i=0;i<2;i++)spawnEnemy('snail',e.x+30+i*24);bossSpeak(e,'새끼들아, 나와라!','#f2d16b')}
       break;
     case 'bluegill':
-      if(e.skT<=0){e.skT=12;e.dashT=.5;e.dashHit=new Set();bossSpeak(e,'돌진!');Snd.sfx('beam')}
-      if(e.sk2<=0){e.sk2=22;spawnEnemy('leech',e.x+40)}
+      if(e.skT<=0){e.skT=9;e.dashT=.55;e.dashHit=new Set();bossSpeak(e,'돌진!');Snd.sfx('beam')}
+      if(e.sk2<=0){e.sk2=17;spawnEnemy('leech',e.x+40)}
       break;
     case 'queen':
-      if(e.sk2<=0){e.sk2=26;['algae','leech'].forEach((t,i)=>spawnEnemy(t,e.x+40+i*34));bossSpeak(e,'일어나라, 녹조여!','#b8d84a');Snd.sfx('alarm')}
+      if(e.sk2<=0){e.sk2=20;['algae','leech'].forEach((t,i)=>spawnEnemy(t,e.x+40+i*34));bossSpeak(e,'일어나라, 녹조여!','#b8d84a');Snd.sfx('alarm')}
       break;
     case 'yongdol':
       if(e.magCharge>0){ // focusing sunlight through the magnifier, then the beam fires
@@ -1354,7 +1358,7 @@ function bossThink(e,dt){
     case 'bass':
       if(!e.rage&&e.hp<e.maxHp*.5){e.rage=true;e.speed*=1.3;e.rate*=.85;g.shake=18;bossSpeak(e,'폭주!!','#ff4a3a');Snd.sfx('boss')}
       if(e.skT<=0){
-        e.skT=e.rage?10:13;
+        e.skT=e.rage?8:11;
         for(const o of g.ents)if(o.side==='p'&&!o.dead&&Math.abs(o.x-e.x)<190)hurt(o,e.atk*.6,true,e);
         g.fx.push({type:'sweep',x1:e.x,y1:e.y-e.r,t:.5});g.shake=12;bossSpeak(e,'꼬리치기!');Snd.sfx('beam');
       }
@@ -2341,7 +2345,7 @@ function openPause(asHome){
   if(mode!=='play')return;
   paused=true;Snd.duck(true);Snd.sfx('click');
   $('pauseTitle').textContent=asHome?'홈으로 나갈까요?':'일시정지';
-  $('pauseText').textContent=asHome?'지금 나가면 이번 전투 기록은 사라져요.':`${g.stage.name} 전투가 멈췄어요.`;
+  $('pauseText').textContent=(asHome?'지금 나가면 이번 전투 기록은 사라져요.':`${g.stage.name} 전투가 멈췄어요.`)+(g.stage.boss?` 보스전에서 나가거나 다시 시작하면 도전 기회 1회가 사라져요 (남은 ${save.tries}회).`:'');
   $('pause').hidden=false;
   (asHome?$('pHome'):$('pResume')).focus();
 }
@@ -2349,9 +2353,9 @@ function resumeGame(){$('pause').hidden=true;paused=false;Snd.duck(false);Snd.sf
 $('pauseBtn').addEventListener('click',()=>openPause(false));
 $('homeBtn').addEventListener('click',()=>openPause(true));
 $('pResume').addEventListener('click',resumeGame);
-$('pRestart').addEventListener('click',()=>{Snd.sfx('click');start(stageIdx)});
-$('pStages').addEventListener('click',()=>{Snd.sfx('click');cutTo('스테이지 선택','STAGE SELECT',showStages)});
-$('pHome').addEventListener('click',()=>{Snd.sfx('click');cutTo('홈','HOME',showHome)});
+$('pRestart').addEventListener('click',()=>{Snd.sfx('click');if(quitBoss())return;start(stageIdx)});
+$('pStages').addEventListener('click',()=>{Snd.sfx('click');if(quitBoss())return;cutTo('스테이지 선택','STAGE SELECT',showStages)});
+$('pHome').addEventListener('click',()=>{Snd.sfx('click');if(quitBoss())return;cutTo('홈','HOME',showHome)});
 function syncSoundLabels(){
   $('soundBtn').textContent=Snd.label(true);$('homeSound').textContent=Snd.label(false);
   $('foot').textContent=Snd.running()
@@ -2469,7 +2473,7 @@ function selectStage(i,silent){
   const reward=done?`보상 ${s.reward}`:`첫 클리어 ${s.reward+s.first}`;
   const tag=s.special?'<span class="bossTag specialTag">SPECIAL</span> ':s.boss?'<span class="bossTag">BOSS</span> ':'';
   const D=$('stDetail');D.className='stDetail'+(open?'':' locked')+(s.boss?' bossD':'');
-  D.innerHTML=`<div class="sdHead"><b>${tag}${s.sub} · ${s.name}${done?' ✓':''}</b></div><p>${open?s.desc:reqText(i)}</p><div class="habData"><span>수심 <b>${H.depth}</b></span><span>빛 <b>${light}%</b></span><span>수온 <b>${H.temp}</b></span><span>등장 <b>${foes}</b></span></div><div class="sdFoot"><small class="rw"><i class="bead"></i>${reward}</small><button class="big sdGo" id="sdGo" ${open?'':'disabled'}>${open?(s.boss?'도전!':'출전!'):'잠김'}</button></div>`;
+  D.innerHTML=`<div class="sdHead"><b>${tag}${s.sub} · ${s.name}${done?' ✓':''}</b></div><p>${open?s.desc:reqText(i)}</p><div class="habData"><span>수심 <b>${H.depth}</b></span><span>빛 <b>${light}%</b></span><span>수온 <b>${H.temp}</b></span><span>등장 <b>${foes}</b></span></div><div class="sdFoot"><small class="rw"><i class="bead"></i>${reward}</small><button class="big sdGo" id="sdGo" ${open?'':'disabled'}>${open?(s.boss?'도전!':'출전!'):'잠김'}</button></div>${s.boss&&open?`<p style="margin:8px 0 0;font-size:13px;color:#ffc2c2">남은 보스 도전 기회 <b style="color:#ff6a7a;letter-spacing:2px">${'♥'.repeat(save.tries)}${'♡'.repeat(Math.max(0,BOSS_TRIES-save.tries))}</b> · 모두 쓰면 게임이 처음부터 다시 시작돼요</p>`:''}`;
   $('sdGo').addEventListener('click',()=>{if(open){Snd.sfx('spawn',0);playSortie(i)}});
   if(!silent){D.classList.remove('flip');void D.offsetWidth;D.classList.add('flip')}
 }
@@ -2707,7 +2711,7 @@ function drawSortie(dt){
 }
 $('homeStart').addEventListener('click',()=>{Snd.sfx('click');cutTo('스테이지 선택','STAGE SELECT',showStages)});
 $('menuHome').addEventListener('click',()=>{Snd.sfx('click');cutTo('홈','HOME',showHome)});
-$('resHome').addEventListener('click',()=>{Snd.sfx('click');cutTo('홈','HOME',showHome)});
+$('resHome').addEventListener('click',()=>{Snd.sfx('click');if(runOver){resetRun();return}cutTo('홈','HOME',showHome)});
 $('homeDex').addEventListener('click',()=>{Snd.sfx('click');cutTo('마리모 도감','CODEX',()=>{buildCodex();$('codex').hidden=false})});
 $('codexClose').addEventListener('click',()=>{Snd.sfx('click');cutTo('홈','HOME',()=>{$('codex').hidden=true})});
 
@@ -3253,7 +3257,6 @@ $('formClose').addEventListener('click',()=>{Snd.sfx('click');const toMenu=!$('m
 ['homeForm','menuForm'].forEach(id=>$(id).addEventListener('click',()=>{Snd.sfx('click');cutTo('편성','FORMATION',openForm)}));
 
 /* ---------- admin settings ---------- */
-function freshSave(){return {v:2,beads:1500,owned:{kkoma:1,byeok:1,teol:1,gasi:1,geodae:1},deck:['kkoma','byeok','teol','gasi','geodae'],cleared:{},unlocked:1,pulls:0}}
 function renderAdminStats(){
   const owned=UNITS.filter(u=>save.owned[u.id]).length,cleared=Object.keys(save.cleared||{}).length;
   $('adminStats').innerHTML=`<dt>햇살 구슬</dt><dd>${save.beads.toLocaleString()}</dd><dt>모은 마리모</dt><dd>${owned} / ${UNITS.length}</dd><dt>클리어한 스테이지</dt><dd>${STAGES.filter((s,i)=>!s.hidden&&save.cleared[i]).length} / ${STAGES.filter(s=>!s.hidden).length}</dd><dt>뽑기 횟수</dt><dd>${save.pulls||0}</dd><dt>게임 속도</dt><dd>×${speedMul}</dd>`;
@@ -3401,6 +3404,10 @@ function endGame(win){
     const mainCount=STAGES.filter(s=>!s.special).length; // the special stage never unlocks the main line
     if(!S.special&&stageIdx+1>=save.unlocked)save.unlocked=Math.min(mainCount,stageIdx+2);
   }
+  save.runTime=(save.runTime||0)+g.time;
+  let runEnd=null;
+  if(S.boss&&!win){save.tries=Math.max(0,(save.tries??BOSS_TRIES)-1);if(save.tries<=0)runEnd='out'}
+  if(win&&S.ch===4)runEnd='clear';
   persist();
   $('resLoot').innerHTML=`<div class="lootTotal"><i class="bead"></i>+${total}</div>
     <div class="lootRows"><span>${win?'클리어 보상':'도전 보상'}</span><b>${base}</b><span>처치 보너스 (${g.kills}마리)</span><b>${killB}</b>${first?`<span class="hl">첫 클리어 보너스!</span><b class="hl">${bonus}</b>`:''}<span>보유 햇살 구슬</span><b>${save.beads}</b></div>`;
@@ -3409,8 +3416,33 @@ function endGame(win){
   $('resNext').textContent=win?'다음 스테이지':'다시 도전';
   $('resNext').onclick=()=>playSortie(win?nextI:stageIdx);
   $('result').hidden=false;
+  $('resMenu').hidden=false;$('resHome').textContent=RES_HOME_L;runOver=false;clearInterval(resetTm);
+  if(S.boss&&!win&&!runEnd)$('resText').textContent+=` 남은 보스 도전 기회 ${save.tries}회.`;
+  if(runEnd){
+    runOver=true;const rt=Math.floor(save.runTime),rm=Math.floor(rt/60),rs=String(rt%60).padStart(2,'0');
+    $('resTitle').textContent=runEnd==='clear'?'모든 보스 격파! 게임 클리어':'보스 도전 기회를 모두 썼어요';
+    $('resText').textContent=(runEnd==='clear'?`호수에 평화가 찾아왔어요. 총 전투 시간 ${rm}분 ${rs}초.`:`이번 도전은 여기까지! 총 전투 시간 ${rm}분 ${rs}초.`)+' 다음 사람을 위해 게임이 처음부터 다시 시작돼요.';
+    $('resNext').hidden=true;$('resMenu').hidden=true;
+    let n=15;const lab=()=>{$('resHome').textContent=`처음부터 다시 (${n})`};lab();
+    resetTm=setInterval(()=>{n--;if(n<=0)resetRun();else lab()},1000);
+  }
 }
 $('resMenu').addEventListener('click',()=>{Snd.sfx('click');cutTo('스테이지 선택','STAGE SELECT',showStages)});
+/* ---------- run reset: a cleared final boss or 3 used boss tries wipes the save for the next player ---------- */
+const RES_HOME_L=$('resHome').textContent;let runOver=false,resetTm=0;
+function resetRun(){
+  clearInterval(resetTm);runOver=false;
+  save=freshSave();save.v=2;persist();
+  DECK=save.deck.map(unitStats);buildDeckButtons();selStage=null;pendingClearFx=null;syncBeads();
+  $('resMenu').hidden=false;$('resHome').textContent=RES_HOME_L;
+  cutTo('홈','HOME',showHome);
+}
+function quitBoss(){
+  if(!g||!g.stage.boss||mode!=='play')return false;
+  save.runTime=(save.runTime||0)+g.time;save.tries=Math.max(0,(save.tries??BOSS_TRIES)-1);persist();
+  if(save.tries<=0){resetRun();return true}
+  return false;
+}
 
 /* ---------- loop ---------- */
 // demo scene behind the menu
