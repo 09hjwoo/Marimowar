@@ -3435,9 +3435,9 @@ function endGame(win){
     $('resText').textContent=(runEnd==='clear'?`호수에 평화가 찾아왔어요. 총 전투 시간 ${rm}분 ${rs}초.`:`이번 도전은 여기까지! 총 전투 시간 ${rm}분 ${rs}초.`)+' 다음 사람을 위해 게임이 처음부터 다시 시작돼요.';
     $('resNext').hidden=true;$('resMenu').hidden=true;
     let n=20;const lab=()=>{$('resHome').textContent=`처음부터 다시 (${n})`;const pc=$('prizeCount');if(pc)pc.textContent=n};
+    // the prize screen waits for staff to press 완전 초기화; running out of tries still resets by itself after 20s
     if(runEnd==='clear')showPrize(rm,rs);
-    lab();
-    resetTm=setInterval(()=>{n--;if(n<=0)resetRun();else lab()},1000);
+    else{lab();resetTm=setInterval(()=>{n--;if(n<=0)resetRun();else lab()},1000)}
   }
 }
 $('resMenu').addEventListener('click',()=>{Snd.sfx('click');cutTo('스테이지 선택','STAGE SELECT',showStages)});
@@ -3459,10 +3459,12 @@ function showPrize(rm,rs){
 #prize h2{font:clamp(34px,7vw,56px)/1.05 'Black Han Sans','Jua',system-ui;margin:12px 0 4px;color:#1e8a3a;-webkit-text-stroke:1px #0b0b0d}
 #prize .gift{font:20px 'Jua',system-ui;margin:0}
 #prize canvas{display:block;margin:6px auto;animation:pzBob 1.6s ease-in-out infinite}
-#prize .show{background:#ffd83a;border:4px solid #0b0b0d;box-shadow:6px 6px 0 #1e8a3a;font:clamp(26px,5.4vw,40px) 'Black Han Sans','Jua',system-ui;padding:10px 12px;margin:10px 0 12px;animation:pzPulse 1s ease-in-out infinite}
+#prize .show{background:#ffd83a;border:4px solid #0b0b0d;box-shadow:6px 6px 0 #1e8a3a;font:clamp(22px,4.6vw,34px)/1.3 'Black Han Sans','Jua',system-ui;padding:10px 12px;margin:10px 0 12px;animation:pzPulse 1s ease-in-out infinite}
 #prize .meta{font:15px 'Gowun Dodum',system-ui;color:#333;margin:0 0 12px}
 #prize .meta b{font-family:'Black Han Sans','Jua',system-ui;font-weight:400;color:#0b0b0d}
-#prize .bot{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font:15px 'Gowun Dodum',system-ui}
+#prize .bot{display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;font:14px 'Gowun Dodum',system-ui;color:#444}
+#prize .wipe{background:#c8102e;box-shadow:4px 4px 0 #0b0b0d;min-width:220px}
+#prize .wipe.arm{background:#0b0b0d;color:#ffd83a;outline:4px solid #ffd83a}
 #prize button{font:18px 'Black Han Sans','Jua',system-ui;background:#0b0b0d;color:#fffaf0;border:0;padding:12px 18px;min-height:44px;cursor:pointer}
 #prize .conf{position:absolute;top:-20px;width:12px;height:18px;border:2px solid #0b0b0d;animation:pzFall linear infinite}
 @keyframes pzIn{from{transform:scale(.4) rotate(-12deg);opacity:0}}
@@ -3474,9 +3476,12 @@ function showPrize(rm,rs){
   const d=new Date(),p2=x=>String(x).padStart(2,'0'),stamp=`${d.getFullYear()}.${p2(d.getMonth()+1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const cols=['#ffd83a','#fffaf0','#ff8fd0','#7ab8e8','#0b0b0d'];
   el.innerHTML=Array.from({length:22},(_,i)=>`<i class="conf" style="left:${(i*4.6+2)%100}%;background:${cols[i%5]};animation-duration:${2.4+(i%5)*.5}s;animation-delay:${-(i*.37)%3}s"></i>`).join('')+
-    `<div class="pc"><span class="tag">최종 보스 격파 · 게임 클리어!</span><h2>축하합니다!</h2><p class="gift">호수를 지켜 낸 보상으로 <b>진짜 마리모</b>를 드려요</p><div id="prizeIcon"></div><div class="show">이 화면을 보여주세요</div><p class="meta">클리어 시각 <b>${stamp}</b> · 총 전투 시간 <b>${rm}분 ${rs}초</b></p><div class="bot"><span><b id="prizeCount">20</b>초 뒤 처음 화면으로 돌아가요</span><button id="prizeDone">처음부터 다시</button></div></div>`;
+    `<div class="pc"><span class="tag">최종 보스 격파 · 게임 클리어!</span><h2>모두 클리어!</h2><p class="gift">모든 보스를 물리치고 호수를 지켜 냈어요</p><div id="prizeIcon"></div><div class="show">이 화면을 <u>관리자</u>에게 보여주면<br>진짜 마리모를 받을 수 있어요</div><p class="meta">클리어 시각 <b>${stamp}</b> · 총 전투 시간 <b>${rm}분 ${rs}초</b></p><div class="bot"><button id="prizeDone" class="wipe">완전 초기화</button><span id="prizeHint">관리자 확인 후 눌러 주세요 · 두 번 눌러야 초기화돼요</span></div></div>`;
   $('prizeIcon').appendChild(iconCanvas(UBY.suhosin||UNITS[0],150));
-  $('prizeDone').addEventListener('click',()=>{Snd.sfx('click');resetRun()});
+  // two taps so a player can't wipe the screen before staff sees it
+  let armed=0;$('prizeDone').addEventListener('click',()=>{const bt=$('prizeDone');
+    if(!armed){armed=setTimeout(()=>{armed=0;bt.textContent='완전 초기화';bt.classList.remove('arm');$('prizeHint').textContent='관리자 확인 후 눌러 주세요 · 두 번 눌러야 초기화돼요'},4000);bt.textContent='한 번 더 누르면 초기화';bt.classList.add('arm');$('prizeHint').textContent='모든 기록이 지워지고 처음 화면으로 돌아가요';Snd.sfx('deny');return}
+    clearTimeout(armed);armed=0;Snd.sfx('click');try{localStorage.removeItem(SAVE_KEY)}catch(e){}resetRun()});
   el.hidden=false;Snd.sfx('reveal',2);
 }
 function quitBoss(){
