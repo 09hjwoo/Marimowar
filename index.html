@@ -3434,7 +3434,9 @@ function endGame(win){
     $('resTitle').textContent=runEnd==='clear'?'모든 보스 격파! 게임 클리어':'보스 도전 기회를 모두 썼어요';
     $('resText').textContent=(runEnd==='clear'?`호수에 평화가 찾아왔어요. 총 전투 시간 ${rm}분 ${rs}초.`:`이번 도전은 여기까지! 총 전투 시간 ${rm}분 ${rs}초.`)+' 다음 사람을 위해 게임이 처음부터 다시 시작돼요.';
     $('resNext').hidden=true;$('resMenu').hidden=true;
-    let n=15;const lab=()=>{$('resHome').textContent=`처음부터 다시 (${n})`};lab();
+    let n=20;const lab=()=>{$('resHome').textContent=`처음부터 다시 (${n})`;const pc=$('prizeCount');if(pc)pc.textContent=n};
+    if(runEnd==='clear')showPrize(rm,rs);
+    lab();
     resetTm=setInterval(()=>{n--;if(n<=0)resetRun();else lab()},1000);
   }
 }
@@ -3442,11 +3444,40 @@ $('resMenu').addEventListener('click',()=>{Snd.sfx('click');cutTo('스테이지 
 /* ---------- run reset: a cleared final boss or 3 used boss tries wipes the save for the next player ---------- */
 const RES_HOME_L=$('resHome').textContent;let runOver=false,resetTm=0;
 function resetRun(){
-  clearInterval(resetTm);runOver=false;
+  clearInterval(resetTm);runOver=false;{const pz=$('prize');if(pz)pz.hidden=true}
   save=freshSave();save.v=2;persist();
   DECK=save.deck.map(unitStats);buildDeckButtons();selStage=null;pendingClearFx=null;syncBeads();
   $('resMenu').hidden=false;$('resHome').textContent=RES_HOME_L;
   cutTo('홈','HOME',showHome);
+}
+/* prize screen: after the final boss, the player shows this to staff to receive a real marimo */
+function showPrize(rm,rs){
+  if(!$('prizeCss')){const st=document.createElement('style');st.id='prizeCss';st.textContent=`
+#prize{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:repeating-conic-gradient(from 0deg at 50% 45%,#1e8a3a 0 10deg,#2fc552 10deg 20deg);overflow:hidden}
+#prize .pc{position:relative;width:100%;max-width:640px;background:#fffaf0;word-break:keep-all;border:5px solid #0b0b0d;box-shadow:12px 12px 0 #0b0b0d;padding:22px 24px 20px;text-align:center;color:#0b0b0d;transform:rotate(-1.5deg);animation:pzIn .7s cubic-bezier(.2,1.6,.4,1) both}
+#prize .tag{display:inline-block;background:#0b0b0d;color:#ffd83a;font:clamp(16px,4vw,22px) 'Black Han Sans','Jua',system-ui;padding:6px 16px;transform:skew(-10deg)}
+#prize h2{font:clamp(34px,7vw,56px)/1.05 'Black Han Sans','Jua',system-ui;margin:12px 0 4px;color:#1e8a3a;-webkit-text-stroke:1px #0b0b0d}
+#prize .gift{font:20px 'Jua',system-ui;margin:0}
+#prize canvas{display:block;margin:6px auto;animation:pzBob 1.6s ease-in-out infinite}
+#prize .show{background:#ffd83a;border:4px solid #0b0b0d;box-shadow:6px 6px 0 #1e8a3a;font:clamp(26px,5.4vw,40px) 'Black Han Sans','Jua',system-ui;padding:10px 12px;margin:10px 0 12px;animation:pzPulse 1s ease-in-out infinite}
+#prize .meta{font:15px 'Gowun Dodum',system-ui;color:#333;margin:0 0 12px}
+#prize .meta b{font-family:'Black Han Sans','Jua',system-ui;font-weight:400;color:#0b0b0d}
+#prize .bot{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font:15px 'Gowun Dodum',system-ui}
+#prize button{font:18px 'Black Han Sans','Jua',system-ui;background:#0b0b0d;color:#fffaf0;border:0;padding:12px 18px;min-height:44px;cursor:pointer}
+#prize .conf{position:absolute;top:-20px;width:12px;height:18px;border:2px solid #0b0b0d;animation:pzFall linear infinite}
+@keyframes pzIn{from{transform:scale(.4) rotate(-12deg);opacity:0}}
+@keyframes pzBob{50%{transform:translateY(-8px)}}
+@keyframes pzPulse{50%{transform:scale(1.04)}}
+@keyframes pzFall{to{transform:translateY(110vh) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){#prize *{animation:none!important}}`;document.head.appendChild(st)}
+  let el=$('prize');if(!el){el=document.createElement('div');el.id='prize';el.setAttribute('role','dialog');el.setAttribute('aria-label','게임 클리어 보상');document.body.appendChild(el)}
+  const d=new Date(),p2=x=>String(x).padStart(2,'0'),stamp=`${d.getFullYear()}.${p2(d.getMonth()+1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const cols=['#ffd83a','#fffaf0','#ff8fd0','#7ab8e8','#0b0b0d'];
+  el.innerHTML=Array.from({length:22},(_,i)=>`<i class="conf" style="left:${(i*4.6+2)%100}%;background:${cols[i%5]};animation-duration:${2.4+(i%5)*.5}s;animation-delay:${-(i*.37)%3}s"></i>`).join('')+
+    `<div class="pc"><span class="tag">최종 보스 격파 · 게임 클리어!</span><h2>축하합니다!</h2><p class="gift">호수를 지켜 낸 보상으로 <b>진짜 마리모</b>를 드려요</p><div id="prizeIcon"></div><div class="show">이 화면을 보여주세요</div><p class="meta">클리어 시각 <b>${stamp}</b> · 총 전투 시간 <b>${rm}분 ${rs}초</b></p><div class="bot"><span><b id="prizeCount">20</b>초 뒤 처음 화면으로 돌아가요</span><button id="prizeDone">처음부터 다시</button></div></div>`;
+  $('prizeIcon').appendChild(iconCanvas(UBY.suhosin||UNITS[0],150));
+  $('prizeDone').addEventListener('click',()=>{Snd.sfx('click');resetRun()});
+  el.hidden=false;Snd.sfx('reveal',2);
 }
 function quitBoss(){
   if(!g||!g.stage.boss||mode!=='play')return false;
