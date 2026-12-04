@@ -852,6 +852,8 @@ const BEAM_CHARGE=10, PLAYER_HP=3000;
 const PACE={energy:2.4,cd:.6,move:1.7,nest:.35,boss:.48};
 // boss fights: tougher hits, and each run gets 3 boss tries (a loss or quitting a boss fight uses one)
 const BOSS_ATK=1.25, BOSS_TRIES=3;
+// performance: if a fight keeps running under ~36fps for 3 seconds, lighter effects switch on for the rest of the session
+let lowFx=false,lowT=0,fpsEma=1/60;
 /* photosynthesis: light x CO2 (law of the minimum) and a day/night cycle */
 const DAY_LEN=40, STAGE_LIGHT=[1.15,1.0,.9,.72,1.1], CO2_COST=60, CO2_CD=10, RESP=3;
 function daylight(t){const p=(t%DAY_LEN)/DAY_LEN*70;if(p<45)return 1;if(p<50)return 1-(p-45)/5;if(p<65)return 0;return (p-65)/5}
@@ -897,7 +899,8 @@ function resize(){
   const cssW=cv.parentElement.clientWidth;
   let h=Math.min(380,Math.max(220,window.innerHeight*0.42));
   scale=h/H; if(W*scale<=cssW){scale=cssW/W;h=H*scale}
-  viewW=cssW/scale; dpr=Math.min(2,window.devicePixelRatio||1);
+  // keep the battle canvas under ~1.5M pixels so big or high-DPI screens don't choke on fill rate
+  viewW=cssW/scale; dpr=Math.min(2,window.devicePixelRatio||1,Math.sqrt(1.5e6/Math.max(1,cssW*h)));
   cv.style.width=cssW+'px'; cv.style.height=h+'px';
   cv.width=Math.round(cssW*dpr); cv.height=Math.round(h*dpr);
   cam=clamp(cam,0,Math.max(0,W-viewW));
@@ -1453,6 +1456,7 @@ function update(dt){
   g.proj=g.proj.filter(p=>!p.hit);
   for(const p of g.parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=(p.g||20)*dt;if(p.vr)p.r+=p.vr*dt;if(p.g&&p.y>GROUND+6){p.y=GROUND+6;p.vy*=-.35;p.vx*=.6;p.vr*=.5}}
   g.parts=g.parts.filter(p=>p.life>0);
+  if(lowFx&&g.parts.length>160)g.parts.splice(0,g.parts.length-160);
   for(const f of g.floats){f.t-=dt;f.y-=(f.dmg?36:24)*dt;if(f.pop>0)f.pop-=dt;if(f.vx)f.x+=f.vx*dt}
   g.floats=g.floats.filter(f=>f.t>0);
   g.baseHit.p=Math.max(0,g.baseHit.p-dt);g.baseHit.e=Math.max(0,g.baseHit.e-dt);
@@ -1931,7 +1935,7 @@ function drawWorld(t){
   ctx.fillStyle=bg;ctx.fillRect(-20,-20,W+40,H+40);
   if(TH===0)drawTankBack(t);else if(TH===1)drawPondBack(t);else if(TH===2)drawLakeBack(t);else if(TH===3)drawAbyssBack(t);else drawLabBack(t);
   ctx.save();ctx.globalCompositeOperation='lighter';
-  for(let i=0;i<6;i++){const x=i*170+Math.sin(t*.2+i)*30+cam*.3;ctx.fillStyle=`${T.ray}${T.rayA+.02*Math.sin(t*.5+i)})`;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+60,0);ctx.lineTo(x-40,GROUND);ctx.lineTo(x-110,GROUND);ctx.closePath();ctx.fill()}
+  for(let i=0;i<(lowFx?0:6);i++){const x=i*170+Math.sin(t*.2+i)*30+cam*.3;ctx.fillStyle=`${T.ray}${T.rayA+.02*Math.sin(t*.5+i)})`;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+60,0);ctx.lineTo(x-40,GROUND);ctx.lineTo(x-110,GROUND);ctx.closePath();ctx.fill()}
   ctx.restore();
   for(const w of weeds){ctx.strokeStyle=T.weed;ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(w.x,GROUND+4);for(let k=1;k<=6;k++)ctx.lineTo(w.x+Math.sin(t*1.2+w.ph+k*.6)*k*1.8,GROUND+4-k*w.h/6);ctx.stroke()}
   const sg=ctx.createLinearGradient(0,GROUND,0,H);sg.addColorStop(0,T.sand[0]);sg.addColorStop(1,T.sand[1]);
@@ -2127,7 +2131,7 @@ function render(t){
         ctx.strokeStyle='#f6f3e6';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(0,by+4);ctx.lineTo(0,by-6);ctx.stroke();
       }
     }else{
-      ctx.translate(e.x+lunge,e.y-rise);if(g.night&&nocturnal(e)){ctx.fillStyle=`rgba(200,80,255,${.22+.1*Math.sin(t*6)})`;ctx.beginPath();ctx.ellipse(0,-e.r*.6,e.r*1.7,e.r*.95,0,0,TAU);ctx.fill()}ctx.save();ctx.shadowColor='rgba(11,11,13,.9)';ctx.shadowOffsetX=ctx.shadowOffsetY=2.2*dpr*scale;ctx.shadowBlur=0;drawEnemy(ctx,e,t);ctx.restore();
+      ctx.translate(e.x+lunge,e.y-rise);if(g.night&&nocturnal(e)){ctx.fillStyle=`rgba(200,80,255,${.22+.1*Math.sin(t*6)})`;ctx.beginPath();ctx.ellipse(0,-e.r*.6,e.r*1.7,e.r*.95,0,0,TAU);ctx.fill()}ctx.save();ctx.shadowColor='rgba(11,11,13,.9)';if(!lowFx&&(e.boss||e.kind==='cray'))ctx.shadowOffsetX=ctx.shadowOffsetY=2.2*dpr*scale; // canvas shadows are costly: only the big foes get the ink dropctx.shadowBlur=0;drawEnemy(ctx,e,t);ctx.restore();
       const wr=e.kind==='cray'||e.boss?e.r*1.8:e.r*1.15;
       if(e.frozen>0){ctx.fillStyle='rgba(190,240,255,.45)';ctx.strokeStyle='rgba(240,255,255,.8)';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(-wr,-e.r*1.9,wr*2,e.r*1.9,6);ctx.fill();ctx.stroke()}
       else if(e.slowT>0){ctx.fillStyle='rgba(150,200,255,.22)';ctx.beginPath();ctx.ellipse(0,-e.r*.7,wr,e.r*.8,0,0,TAU);ctx.fill()}
@@ -2380,38 +2384,42 @@ window.addEventListener('keydown',e=>{
   else if(e.key==='e'||e.key==='E')supplyCO2();
   else if((e.key===' '||e.key==='Escape')&&mode==='play'){e.preventDefault();$('pause').hidden?openPause(false):resumeGame()}
 });
+// HUD writes go through these: the DOM is touched only when a value really changes, so a busy fight doesn't relayout every frame
+function uiText(el,v){v=String(v);if(el.__t!==v){el.__t=v;el.textContent=v}}
+function uiStyle(el,k,v){const m=el.__s||(el.__s={});if(m[k]!==v){m[k]=v;if(k[0]==='-')el.style.setProperty(k,v);else el.style[k]=v}}
+function uiClass(el,c,on){on=!!on;const m=el.__c||(el.__c={});if(m[c]!==on){m[c]=on;el.classList.toggle(c,on)}}
 function syncUI(){
   if(!g)return;
-  {const enI=Math.floor(g.energy),enEl=$('en').parentElement;$('en').textContent=enI;$('enMax').textContent=MAX[g.lv];
+  {const enI=Math.floor(g.energy),enEl=$('en').parentElement;uiText($('en'),enI);uiText($('enMax'),MAX[g.lv]);
    if(mode==='play'&&enI-(g.lastEnUI??enI)>=15){enEl.classList.remove('pop');void enEl.offsetWidth;enEl.classList.add('pop')}g.lastEnUI=enI;
-   enEl.classList.toggle('full',mode==='play'&&g.energy>=MAX[g.lv]-.5);}
-  {const cb=$('combo'),on=g.combo>=3&&g.comboT>0;cb.classList.toggle('on',on);
-   if(on){if(g.comboShown!==g.combo){g.comboShown=g.combo;$('comboN').textContent=g.combo;cb.classList.remove('bump');void cb.offsetWidth;cb.classList.add('bump')}$('comboBar').style.transform=`scaleX(${Math.max(0,g.comboT/1.6)})`}else g.comboShown=0;}
-  const pc=g.ents.filter(e=>e.side==='p'&&!e.dead).length;
+   uiClass(enEl,'full',mode==='play'&&g.energy>=MAX[g.lv]-.5);}
+  {const cb=$('combo'),on=g.combo>=3&&g.comboT>0;uiClass(cb,'on',on);
+   if(on){if(g.comboShown!==g.combo){g.comboShown=g.combo;uiText($('comboN'),g.combo);cb.classList.remove('bump');void cb.offsetWidth;cb.classList.add('bump')}uiStyle($('comboBar'),'transform',`scaleX(${Math.max(0,g.comboT/1.6).toFixed(2)})`)}else g.comboShown=0;}
+  let pc=0;for(const e of g.ents)if(e.side==='p'&&!e.dead)pc++;
   DECK.forEach((u,i)=>{
-    const b=btns[i];if(!b)return;b.cd.style.transform=`scaleY(${g.cd[i]/u.cd})`;
-    {const p=1-g.cd[i]/u.cd,ph=g.cd[i]<=0?'✓':p<.4?'G1':p<.7?'S':p<.9?'G2':'M';b.cyc.style.setProperty('--p',p.toFixed(3));if(b.ph!==ph){b.ph=ph;b.cycL.textContent=ph;b.cyc.dataset.ph=ph}}
+    const b=btns[i];if(!b)return;const f=g.cd[i]/u.cd;uiStyle(b.cd,'transform',`scaleY(${f.toFixed(2)})`);
+    {const p=1-f,ph=g.cd[i]<=0?'✓':p<.4?'G1':p<.7?'S':p<.9?'G2':'M';uiStyle(b.cyc,'--p',p.toFixed(2));if(b.ph!==ph){b.ph=ph;b.cycL.textContent=ph;b.cyc.dataset.ph=ph}}
     const ok=g.energy>=u.cost&&g.cd[i]<=0&&pc<CAP;
     if(b.ok!==ok){b.ok=ok;b.el.classList.toggle('off',!ok);b.el.setAttribute('aria-disabled',String(!ok))}
     const ready=g.cd[i]<=0;if(ready&&b.cdWas===false&&mode==='play'){b.el.classList.remove('ready');void b.el.offsetWidth;b.el.classList.add('ready');Snd.sfx('cardready')}b.cdWas=ready;
   });
   const maxed=g.lv>=UPC.length;
-  $('upTitle').textContent=`엽록체 Lv.${g.lv+1}`;
-  $('upSub').textContent=maxed?'최대 레벨':`강화 ${UPC[g.lv]} · 최대 ${MAX[g.lv+1]}`;
-  {const cOk=g.co2Cd<=0&&g.energy>=CO2_COST&&g.co2<1.45,cb=$('co2Btn');cb.classList.toggle('off',!cOk);cb.classList.toggle('lim',g.lim==='co2'&&!g.night);
-   $('co2Sub').textContent=g.co2Cd>0?`재충전 ${Math.ceil(g.co2Cd)}초`:g.co2>=1.45?'CO₂ 가득':`${CO2_COST} · CO₂ +40%`;
-   $('co2Fill').style.transform=`scaleX(${g.co2Cd>0?1-g.co2Cd/CO2_CD:0})`;
+  uiText($('upTitle'),`엽록체 Lv.${g.lv+1}`);
+  uiText($('upSub'),maxed?'최대 레벨':`강화 ${UPC[g.lv]} · 최대 ${MAX[g.lv+1]}`);
+  {const cOk=g.co2Cd<=0&&g.energy>=CO2_COST&&g.co2<1.45,cb=$('co2Btn');uiClass(cb,'off',!cOk);uiClass(cb,'lim',g.lim==='co2'&&!g.night);
+   uiText($('co2Sub'),g.co2Cd>0?`재충전 ${Math.ceil(g.co2Cd)}초`:g.co2>=1.45?'CO₂ 가득':`${CO2_COST} · CO₂ +40%`);
+   uiStyle($('co2Fill'),'transform',`scaleX(${(g.co2Cd>0?1-g.co2Cd/CO2_CD:0).toFixed(2)})`);
    const d=daylight(g.time),p=(g.time%DAY_LEN)/DAY_LEN*70,L=Math.round(g.light*100),C=Math.round(g.co2*100);
-   $('envPhase').textContent=g.night?'🌙 밤':d<1?(p<50?'🌅 해질녘':'🌅 새벽'):'☀ 낮';
-   $('env').classList.toggle('night',g.night);
-   $('envLight').style.width=Math.min(100,L/1.5)+'%';$('envCo2').style.width=Math.min(100,C/1.5)+'%';
-   $('envLightV').textContent=L+'%';$('envCo2V').textContent=C+'%';
-   $('envL').classList.toggle('lim',g.lim==='light');$('envC').classList.toggle('lim',g.lim==='co2');
-   $('envRate').textContent=g.night?`호흡 −${RESP}/초`:`광합성 +${Math.round(g.rateNow)}/초 · 제한: ${g.lim==='light'?'빛':'CO₂'}`;}
-  $('upBtn').classList.toggle('off',maxed||g.energy<UPC[g.lv]);
-  $('beamFill').style.transform=`scaleX(${g.beam})`;
-  $('beamBtn').classList.toggle('ready',g.beam>=1);
-  $('beamSub').textContent=g.beam>=1?'발사 준비 완료!':`충전 중 ${Math.floor(g.beam*100)}%`;
+   uiText($('envPhase'),g.night?'🌙 밤':d<1?(p<50?'🌅 해질녘':'🌅 새벽'):'☀ 낮');
+   uiClass($('env'),'night',g.night);
+   uiStyle($('envLight'),'width',Math.min(100,L/1.5).toFixed(1)+'%');uiStyle($('envCo2'),'width',Math.min(100,C/1.5).toFixed(1)+'%');
+   uiText($('envLightV'),L+'%');uiText($('envCo2V'),C+'%');
+   uiClass($('envL'),'lim',g.lim==='light');uiClass($('envC'),'lim',g.lim==='co2');
+   uiText($('envRate'),g.night?`호흡 −${RESP}/초`:`광합성 +${Math.round(g.rateNow)}/초 · 제한: ${g.lim==='light'?'빛':'CO₂'}`);}
+  uiClass($('upBtn'),'off',maxed||g.energy<UPC[g.lv]);
+  uiStyle($('beamFill'),'transform',`scaleX(${g.beam.toFixed(3)})`);
+  uiClass($('beamBtn'),'ready',g.beam>=1);
+  uiText($('beamSub'),g.beam>=1?'발사 준비 완료!':`충전 중 ${Math.floor(g.beam*100)}%`);
 }
 
 /* ---------- life-science flavour: names, habitats, facts ---------- */
@@ -3305,7 +3313,8 @@ const parade=[
 ];
 const homeBub=Array.from({length:50},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,s:.02+Math.random()*.05}));
 function sizeHome(){
-  hdpr=Math.min(2,window.devicePixelRatio||1);hw=hb.clientWidth;hh=hb.clientHeight;
+  // the home backdrop is soft art: cap it near 1.2M pixels (a 1080p TV draws it at ~0.8x and upscales)
+  hw=hb.clientWidth;hh=hb.clientHeight;hdpr=Math.min(2,window.devicePixelRatio||1,Math.sqrt(1.2e6/Math.max(1,hw*hh)));
   hb.width=Math.round(hw*hdpr);hb.height=Math.round(hh*hdpr);
 }
 window.addEventListener('resize',()=>{if(!$('home').hidden)sizeHome()});
@@ -3450,16 +3459,21 @@ newGame(0);
 for(let i=0;i<4;i++){const e=makeEnt(UNITS[i%4],'p');e.x=520+i*60;g.ents.push(e)}
 for(let i=0;i<3;i++){const e=makeEnt(ENEMIES[['snail','worm','leech'][i]],'e');e.x=300+i*55;g.ents.push(e)}
 buildMenu();resize();cam=Math.max(0,W-viewW-120);sizeHome();syncBeads();buildDeckButtons();
-let last=performance.now();
+let last=performance.now(),lastHomeT=0,lastBattleT=0;
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
-  if(!$('home').hidden){if(!hw)sizeHome();renderHome(now/1000,dt)}
+  const homeOn=!$('home').hidden;
+  // home backdrop at ~30fps: it is ambient motion, and this halves its cost on TVs
+  if(homeOn){if(!hw)sizeHome();if(now-lastHomeT>=31){renderHome(now/1000,Math.min(.05,(now-(lastHomeT||now-16))/1000));lastHomeT=now}}
+  if(mode==='play'&&!paused&&!lowFx){fpsEma+=(dt-fpsEma)*.05;if(fpsEma>.028){lowT+=dt;if(lowT>3)lowFx=true}else lowT=0}
   if(!$('gacha').hidden)drawMitosis(now/1000,dt);
   if(sortie)drawSortie2(dt);else if(wipe)(wipe.cut?drawCut:drawWipe)(dt);
   if(!$('reveal').hidden)drawReveal(now/1000,dt);
   if(mode==='play'&&!paused)for(let i=0;i<speedMul;i++)update(dt);
   else if(mode==='menu')for(const e of g.ents){e.walk+=dt;e.anim=Math.max(0,e.anim-dt);if(Math.random()<.01)e.anim=.25}
-  render(now/1000);syncUI();
+  // the battlefield is only drawn when it can be seen: full speed in play or during a transition, a slow tick behind menus and pauses, never behind the home screen
+  if(!homeOn&&((mode==='play'&&!paused)||sortie||wipe||now-lastBattleT>=100)){render(now/1000);lastBattleT=now}
+  if(mode==='play')syncUI();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
