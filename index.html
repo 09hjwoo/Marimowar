@@ -879,7 +879,7 @@ if(save.tries==null)save.tries=BOSS_TRIES;if(save.runTime==null)save.runTime=0;
 function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(save))}catch(e){}}
 function unitStats(id){const u=UBY[id],lv=save.owned[id]||1,m=1+.12*(lv-1);return {...u,hp:Math.round(u.hp*m),atk:Math.round(u.atk*m),lv}}
 let DECK=save.deck.map(unitStats);
-let g=null, mode='menu', paused=false, speedMul=1, stageIdx=0;
+let g=null, mode='menu', paused=false, speedMul=5, stageIdx=0; // game speed is fixed at ×5
 function newGame(i){
   const S=STAGES[i];
   g={time:0,energy:420,lv:0,co2:1,co2Cd:0,night:false,light:1,lim:'light',rateNow:0,cd:DECK.map(()=>0),kills:0,fx:[],waves:[],beam:0,ents:[],proj:[],parts:[],floats:[],
@@ -2131,7 +2131,7 @@ function render(t){
         ctx.strokeStyle='#f6f3e6';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(0,by+4);ctx.lineTo(0,by-6);ctx.stroke();
       }
     }else{
-      ctx.translate(e.x+lunge,e.y-rise);if(g.night&&nocturnal(e)){ctx.fillStyle=`rgba(200,80,255,${.22+.1*Math.sin(t*6)})`;ctx.beginPath();ctx.ellipse(0,-e.r*.6,e.r*1.7,e.r*.95,0,0,TAU);ctx.fill()}ctx.save();ctx.shadowColor='rgba(11,11,13,.9)';if(!lowFx&&(e.boss||e.kind==='cray'))ctx.shadowOffsetX=ctx.shadowOffsetY=2.2*dpr*scale; // canvas shadows are costly: only the big foes get the ink dropctx.shadowBlur=0;drawEnemy(ctx,e,t);ctx.restore();
+      ctx.translate(e.x+lunge,e.y-rise);if(g.night&&nocturnal(e)){ctx.fillStyle=`rgba(200,80,255,${.22+.1*Math.sin(t*6)})`;ctx.beginPath();ctx.ellipse(0,-e.r*.6,e.r*1.7,e.r*.95,0,0,TAU);ctx.fill()}ctx.save();ctx.shadowColor='rgba(11,11,13,.9)';/* canvas shadows are costly: only the big foes get the ink drop */if(!lowFx&&(e.boss||e.kind==='cray'))ctx.shadowOffsetX=ctx.shadowOffsetY=2.2*dpr*scale;ctx.shadowBlur=0;drawEnemy(ctx,e,t);ctx.restore();
       const wr=e.kind==='cray'||e.boss?e.r*1.8:e.r*1.15;
       if(e.frozen>0){ctx.fillStyle='rgba(190,240,255,.45)';ctx.strokeStyle='rgba(240,255,255,.8)';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(-wr,-e.r*1.9,wr*2,e.r*1.9,6);ctx.fill();ctx.stroke()}
       else if(e.slowT>0){ctx.fillStyle='rgba(150,200,255,.22)';ctx.beginPath();ctx.ellipse(0,-e.r*.7,wr,e.r*.8,0,0,TAU);ctx.fill()}
@@ -2372,9 +2372,11 @@ $('soundBtn').addEventListener('click',soundTap);
 $('homeSound').addEventListener('click',soundTap);
 syncSoundLabels();
 // game speed: tap cycles ×1 → ×2 → ×3 → ×4 → ×5, remembered between visits
-try{const v=+localStorage.getItem('marimo-war-speed');if(v>=1&&v<=5)speedMul=v}catch(e){}
+const SPEED_FIXED=5;speedMul=SPEED_FIXED;
 function syncSpeed(){const b=$('speedBtn');b.textContent='×'+speedMul;b.classList.toggle('fast',speedMul>=3);b.setAttribute('aria-label',`게임 속도 ${speedMul}배속`)}
-$('speedBtn').addEventListener('click',()=>{speedMul=speedMul%5+1;try{localStorage.setItem('marimo-war-speed',speedMul)}catch(e){}syncSpeed();Snd.sfx('click')});
+// speed is locked: the chip just shows ×5
+$('speedBtn').setAttribute('aria-disabled','true');$('speedBtn').title='속도는 5배속으로 고정돼 있어요';$('speedBtn').style.cursor='default';
+$('speedBtn').addEventListener('click',()=>{speedMul=SPEED_FIXED;syncSpeed()});
 syncSpeed();
 window.addEventListener('keydown',e=>{
   if(e.key==='s'||e.key==='S'){$('speedBtn').click();return}
@@ -3283,7 +3285,7 @@ function resetAll(){
   try{['marimo-war-save','marimo-war-unlocked','marimo-war-speed'].forEach(k=>localStorage.removeItem(k))}catch(e){}
   save=freshSave();persist();
   DECK=save.deck.map(unitStats);buildDeckButtons();
-  speedMul=1;syncSpeed();
+  speedMul=SPEED_FIXED;syncSpeed();
   buildMenu();syncBeads();renderAdminStats();
   adminConfirm(false);$('adminDone').hidden=false;
   Snd.sfx('lose');
